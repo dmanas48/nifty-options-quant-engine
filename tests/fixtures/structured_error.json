@@ -1,0 +1,8 @@
+{
+  "fixture": "SYNTHETIC",
+  "error": {
+    "category": "SYNTHETIC_VALIDATION",
+    "message": "Synthetic input was rejected; access_token=synthetic-secret-message"
+  },
+  "client_secret": "synthetic-secret-field"
+}

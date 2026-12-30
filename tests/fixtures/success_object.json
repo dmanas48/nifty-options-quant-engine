@@ -1,0 +1,11 @@
+{
+  "fixture": "SYNTHETIC",
+  "status": "ok",
+  "access_token": "synthetic-secret-object",
+  "kite_access_token": "synthetic-secret-prefixed-key",
+  "instrument_token": 123456,
+  "data": {
+    "symbol": "SYNTHETIC_A",
+    "value": 42
+  }
+}

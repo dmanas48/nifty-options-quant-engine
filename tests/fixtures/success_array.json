@@ -1,0 +1,12 @@
+[
+  {
+    "fixture": "SYNTHETIC",
+    "symbol": "SYNTHETIC_A",
+    "value": 10
+  },
+  {
+    "fixture": "SYNTHETIC",
+    "symbol": "SYNTHETIC_B",
+    "value": 20
+  }
+]
