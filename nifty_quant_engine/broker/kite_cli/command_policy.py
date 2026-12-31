@@ -46,10 +46,6 @@ class KiteCLICommandPolicy:
         ):
             self._reject()
 
-        if arguments[0] == "doctor":
-            self._validate_doctor(arguments[1:])
-            return
-
         command = tuple(arguments[:2])
         tail = list(arguments[2:])
 
@@ -73,11 +69,6 @@ class KiteCLICommandPolicy:
         elif command == ("stream", "ticks"):
             self._validate_stream_ticks(tail)
         else:
-            self._reject()
-
-    def _validate_doctor(self, arguments: Sequence[str]) -> None:
-        # Without --no-live, doctor makes a live /user/margins request.
-        if list(arguments) != ["--no-live"]:
             self._reject()
 
     def _validate_instruments(self, arguments: list[str]) -> None:

@@ -52,6 +52,13 @@ class KiteCLIErrorHandler:
         self._json_parser = KiteCLIJSONParser()
 
     def handle(self, result: KiteCLIResult) -> KiteCLIError | None:
+        if result.output_limited:
+            return self._error(
+                "output_limit",
+                "Kite CLI output exceeded its configured size limit.",
+                result,
+            )
+
         structured_parser = self._structured_error_parsers.get(
             result.command_category
         )

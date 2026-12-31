@@ -136,6 +136,83 @@ def redact_sensitive_text(text: str) -> str:
     return _JWT.sub(_REDACTED, redacted)
 
 
+def redact_sensitive_json(text: str) -> str:
+    """Redact sensitive JSON values while preserving all other formatting."""
+    json.loads(text, parse_constant=_reject_json_constant)
+    decoder = json.JSONDecoder(parse_constant=_reject_json_constant)
+    replacements: list[tuple[int, int, str]] = []
+
+    def skip_space(index: int) -> int:
+        while index < len(text) and text[index] in " \t\r\n":
+            index += 1
+        return index
+
+    def walk_value(index: int) -> int:
+        index = skip_space(index)
+        if text[index] == "{":
+            index = skip_space(index + 1)
+            if text[index] == "}":
+                return index + 1
+            while True:
+                key, key_end = decoder.raw_decode(text, index)
+                if not isinstance(key, str):
+                    raise ValueError("JSON object keys must be strings")
+                colon = skip_space(key_end)
+                if text[colon] != ":":
+                    raise ValueError("Invalid JSON object")
+                value_start = skip_space(colon + 1)
+                if _is_sensitive_key(key):
+                    value_end = decoder.raw_decode(text, value_start)[1]
+                    replacements.append(
+                        (value_start, value_end, json.dumps(_REDACTED))
+                    )
+                else:
+                    value_end = walk_value(value_start)
+                index = skip_space(value_end)
+                if text[index] == "}":
+                    return index + 1
+                if text[index] != ",":
+                    raise ValueError("Invalid JSON object")
+                index = skip_space(index + 1)
+
+        if text[index] == "[":
+            index = skip_space(index + 1)
+            if text[index] == "]":
+                return index + 1
+            while True:
+                index = skip_space(walk_value(index))
+                if text[index] == "]":
+                    return index + 1
+                if text[index] != ",":
+                    raise ValueError("Invalid JSON array")
+                index = skip_space(index + 1)
+
+        value, value_end = decoder.raw_decode(text, index)
+        if isinstance(value, str):
+            sanitized = redact_sensitive_text(value)
+            if sanitized != value:
+                replacements.append(
+                    (index, value_end, json.dumps(sanitized, ensure_ascii=False))
+                )
+        return value_end
+
+    end = skip_space(walk_value(0))
+    if end != len(text):
+        raise ValueError("Unexpected content after JSON value")
+    parts: list[str] = []
+    cursor = 0
+    for start, finish, replacement in sorted(replacements):
+        parts.append(text[cursor:start])
+        parts.append(replacement)
+        cursor = finish
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Invalid JSON constant: {value}")
+
+
 def _is_sensitive_key(key: str) -> bool:
     normalized = re.sub(r"[^a-z0-9]", "", key.casefold())
     return (
