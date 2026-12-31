@@ -33,12 +33,13 @@ _SECRET_KEY_SUFFIXES = (
     "sessiontoken",
 )
 _ASSIGNMENT = re.compile(
-    r"(?i)(?<![A-Za-z0-9_])(?P<key>[A-Za-z][A-Za-z0-9_-]*)"
+    r"(?i)(?<![A-Za-z0-9_])(?P<key>[A-Za-z][A-Za-z0-9_-]*+)"
     r"(?P<separator>\s*[:=]\s*)"
     r'(?P<value>Bearer\s+[A-Za-z0-9._~+/\-=]+|"[^"]*"|\'[^\']*\'|[^\s,;]+)'
 )
 _AUTHORIZATION_VALUE = re.compile(
-    r"(?i)((?:[A-Za-z0-9]+[_-])*authorization\s*[:=]\s*)[^\r\n,;]+"
+    r"(?i)((?:[A-Za-z0-9]++[_-])*+authorization\s*[:=]\s*)"
+    r"[^\r\n,;]+"
 )
 _JSON_STRING_FIELD = re.compile(
     r'(?P<key>"(?:\\.|[^"\\])*")(?P<separator>\s*:\s*)'
@@ -46,7 +47,9 @@ _JSON_STRING_FIELD = re.compile(
 )
 _BEARER_SECRET = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/\-=]+")
 _JWT = re.compile(
-    r"\b[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"
+    r"\b[A-Za-z0-9_-]{10,}+"
+    r"\.[A-Za-z0-9_-]{10,}+"
+    r"\.[A-Za-z0-9_-]{10,}\b"
 )
 
 CommandJSONParser = Callable[[object], object]
@@ -130,7 +133,8 @@ class KiteCLIJSONParser:
 def redact_sensitive_text(text: str) -> str:
     """Redact labeled secrets, bearer credentials, and JWT-like values."""
     redacted = _JSON_STRING_FIELD.sub(_redact_json_field, text)
-    redacted = _AUTHORIZATION_VALUE.sub(rf"\1{_REDACTED}", redacted)
+    if "authorization" in redacted.casefold():
+        redacted = _AUTHORIZATION_VALUE.sub(rf"\1{_REDACTED}", redacted)
     redacted = _ASSIGNMENT.sub(_redact_assignment, redacted)
     redacted = _BEARER_SECRET.sub(f"Bearer {_REDACTED}", redacted)
     return _JWT.sub(_REDACTED, redacted)

@@ -656,9 +656,9 @@ class KiteCLIRunner:
         output: str,
         byte_limit: int,
     ) -> tuple[str, bool]:
-        if len(output) > _MAX_TEXT_DIAGNOSTIC_CHARS:
-            output = output[:_MAX_TEXT_DIAGNOSTIC_CHARS]
         sanitized = redact_sensitive_text(output)
+        if len(sanitized) > _MAX_TEXT_DIAGNOSTIC_CHARS:
+            sanitized = sanitized[:_MAX_TEXT_DIAGNOSTIC_CHARS]
         if len(sanitized.encode("utf-8")) > byte_limit:
             return "", True
         return sanitized, False

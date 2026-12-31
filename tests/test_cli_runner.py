@@ -18,6 +18,7 @@ from nifty_quant_engine.broker.kite_cli.cli_runner import (
     MAX_STDOUT_BYTES,
     MAX_TIMEOUT,
     KiteCLIRunner,
+    redact_sensitive_text,
 )
 
 
@@ -379,6 +380,32 @@ class KiteCLIRunnerTests(unittest.TestCase):
         self.assertNotIn("stdout-secret", result.stdout)
         self.assertIn("Authorization: [REDACTED]", result.stderr)
         self.assertNotIn("stderr-secret", result.stderr)
+
+    def test_text_diagnostic_redacts_full_bearer_token_before_truncating(self) -> None:
+        token = "boundary-secret-" * 8
+        diagnostic = (
+            "x" * 4070
+            + " "
+            + "Authorization: Bearer "
+            + token
+            + "\nAdditional diagnostic text"
+        )
+
+        with patch(
+            "nifty_quant_engine.broker.kite_cli.cli_runner.redact_sensitive_text",
+            wraps=redact_sensitive_text,
+        ) as redact:
+            sanitized, limited = KiteCLIRunner._sanitize_text_diagnostic(
+                diagnostic,
+                MAX_STDERR_BYTES,
+            )
+
+        self.assertFalse(limited)
+        self.assertEqual(len(sanitized), 4096)
+        self.assertEqual(redact.call_args.args[0], diagnostic)
+        self.assertNotIn(token, sanitized)
+        self.assertNotIn(token[:16], sanitized)
+        self.assertIn("Authorization: [REDACTED]", sanitized)
 
     def test_json_lines_remain_parseable_after_redaction(self) -> None:
         process = _MockProcess(
