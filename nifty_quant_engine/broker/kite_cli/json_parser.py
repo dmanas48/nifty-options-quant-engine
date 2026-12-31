@@ -33,12 +33,13 @@ _SECRET_KEY_SUFFIXES = (
     "sessiontoken",
 )
 _ASSIGNMENT = re.compile(
-    r"(?i)(?<![A-Za-z0-9_])(?P<key>[A-Za-z][A-Za-z0-9_-]*)"
+    r"(?i)(?<![A-Za-z0-9_])(?P<key>[A-Za-z][A-Za-z0-9_-]*+)"
     r"(?P<separator>\s*[:=]\s*)"
     r'(?P<value>Bearer\s+[A-Za-z0-9._~+/\-=]+|"[^"]*"|\'[^\']*\'|[^\s,;]+)'
 )
 _AUTHORIZATION_VALUE = re.compile(
-    r"(?i)((?:[A-Za-z0-9]+[_-])*authorization\s*[:=]\s*)[^\r\n,;]+"
+    r"(?i)((?:[A-Za-z0-9]++[_-])*+authorization\s*[:=]\s*)"
+    r"[^\r\n,;]+"
 )
 _JSON_STRING_FIELD = re.compile(
     r'(?P<key>"(?:\\.|[^"\\])*")(?P<separator>\s*:\s*)'
@@ -46,7 +47,9 @@ _JSON_STRING_FIELD = re.compile(
 )
 _BEARER_SECRET = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/\-=]+")
 _JWT = re.compile(
-    r"\b[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"
+    r"\b[A-Za-z0-9_-]{10,}+"
+    r"\.[A-Za-z0-9_-]{10,}+"
+    r"\.[A-Za-z0-9_-]{10,}\b"
 )
 
 CommandJSONParser = Callable[[object], object]
@@ -130,10 +133,88 @@ class KiteCLIJSONParser:
 def redact_sensitive_text(text: str) -> str:
     """Redact labeled secrets, bearer credentials, and JWT-like values."""
     redacted = _JSON_STRING_FIELD.sub(_redact_json_field, text)
-    redacted = _AUTHORIZATION_VALUE.sub(rf"\1{_REDACTED}", redacted)
+    if "authorization" in redacted.casefold():
+        redacted = _AUTHORIZATION_VALUE.sub(rf"\1{_REDACTED}", redacted)
     redacted = _ASSIGNMENT.sub(_redact_assignment, redacted)
     redacted = _BEARER_SECRET.sub(f"Bearer {_REDACTED}", redacted)
     return _JWT.sub(_REDACTED, redacted)
+
+
+def redact_sensitive_json(text: str) -> str:
+    """Redact sensitive JSON values while preserving all other formatting."""
+    json.loads(text, parse_constant=_reject_json_constant)
+    decoder = json.JSONDecoder(parse_constant=_reject_json_constant)
+    replacements: list[tuple[int, int, str]] = []
+
+    def skip_space(index: int) -> int:
+        while index < len(text) and text[index] in " \t\r\n":
+            index += 1
+        return index
+
+    def walk_value(index: int) -> int:
+        index = skip_space(index)
+        if text[index] == "{":
+            index = skip_space(index + 1)
+            if text[index] == "}":
+                return index + 1
+            while True:
+                key, key_end = decoder.raw_decode(text, index)
+                if not isinstance(key, str):
+                    raise ValueError("JSON object keys must be strings")
+                colon = skip_space(key_end)
+                if text[colon] != ":":
+                    raise ValueError("Invalid JSON object")
+                value_start = skip_space(colon + 1)
+                if _is_sensitive_key(key):
+                    value_end = decoder.raw_decode(text, value_start)[1]
+                    replacements.append(
+                        (value_start, value_end, json.dumps(_REDACTED))
+                    )
+                else:
+                    value_end = walk_value(value_start)
+                index = skip_space(value_end)
+                if text[index] == "}":
+                    return index + 1
+                if text[index] != ",":
+                    raise ValueError("Invalid JSON object")
+                index = skip_space(index + 1)
+
+        if text[index] == "[":
+            index = skip_space(index + 1)
+            if text[index] == "]":
+                return index + 1
+            while True:
+                index = skip_space(walk_value(index))
+                if text[index] == "]":
+                    return index + 1
+                if text[index] != ",":
+                    raise ValueError("Invalid JSON array")
+                index = skip_space(index + 1)
+
+        value, value_end = decoder.raw_decode(text, index)
+        if isinstance(value, str):
+            sanitized = redact_sensitive_text(value)
+            if sanitized != value:
+                replacements.append(
+                    (index, value_end, json.dumps(sanitized, ensure_ascii=False))
+                )
+        return value_end
+
+    end = skip_space(walk_value(0))
+    if end != len(text):
+        raise ValueError("Unexpected content after JSON value")
+    parts: list[str] = []
+    cursor = 0
+    for start, finish, replacement in sorted(replacements):
+        parts.append(text[cursor:start])
+        parts.append(replacement)
+        cursor = finish
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Invalid JSON constant: {value}")
 
 
 def _is_sensitive_key(key: str) -> bool:

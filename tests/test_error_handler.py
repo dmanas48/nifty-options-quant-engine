@@ -3,10 +3,8 @@
 import subprocess
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from nifty_quant_engine.broker.kite_cli.cli_runner import (
-    KiteCLIRunner,
     KiteCLIResult,
 )
 from nifty_quant_engine.broker.kite_cli.error_handler import (
@@ -53,24 +51,38 @@ def successful_result(
 
 class KiteCLIErrorHandlerTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.runner = KiteCLIRunner(Path("C:/kite/kite.exe"), timeout=2)
         self.handler = KiteCLIErrorHandler(
             {"market": synthetic_error_parser}
         )
 
     def _mocked_run(self, process_effect: object) -> KiteCLIResult:
-        with patch(
-            "nifty_quant_engine.broker.kite_cli.cli_runner.subprocess.run"
-        ) as run_process:
-            if isinstance(process_effect, BaseException):
-                run_process.side_effect = process_effect
-            else:
-                run_process.return_value = process_effect
-            return self.runner.run(
-                "market",
-                ["market", "search", "SYNTHETIC"],
-                json_mode=True,
+        if isinstance(process_effect, subprocess.CompletedProcess):
+            return KiteCLIResult(
+                command_category="market",
+                returncode=process_effect.returncode,
+                stdout=process_effect.stdout or "",
+                stderr=process_effect.stderr or "",
+                execution_duration=0.01,
+                timed_out=False,
+                success=process_effect.returncode == 0,
             )
+        if isinstance(process_effect, subprocess.TimeoutExpired):
+            output = process_effect.output or ""
+            if isinstance(output, bytes):
+                output = output.decode(errors="replace")
+            stderr = process_effect.stderr or ""
+            if isinstance(stderr, bytes):
+                stderr = stderr.decode(errors="replace")
+            return KiteCLIResult(
+                command_category="market",
+                returncode=None,
+                stdout=output,
+                stderr=stderr,
+                execution_duration=0.01,
+                timed_out=True,
+                success=False,
+            )
+        raise TypeError("expected a mocked subprocess result")
 
     def test_handles_nonzero_exit_and_redacts_secret_text(self) -> None:
         result = self._mocked_run(
@@ -193,6 +205,26 @@ class KiteCLIErrorHandlerTests(unittest.TestCase):
 
         self.assertEqual(error.category, "process_error")
         self.assertEqual(error.message, "Kite CLI process could not be started.")
+
+    def test_output_limit_uses_safe_failure_message(self) -> None:
+        result = KiteCLIResult(
+            command_category="market",
+            returncode=-9,
+            stdout="",
+            stderr="",
+            execution_duration=0.01,
+            timed_out=False,
+            success=False,
+            output_limited=True,
+        )
+
+        error = KiteCLIErrorHandler().handle(result)
+
+        self.assertEqual(error.category, "output_limit")
+        self.assertEqual(
+            error.message,
+            "Kite CLI output exceeded its configured size limit.",
+        )
 
 
 if __name__ == "__main__":

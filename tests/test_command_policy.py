@@ -14,7 +14,6 @@ class KiteCLICommandPolicyTests(unittest.TestCase):
 
     def test_allows_verified_read_only_command_patterns(self) -> None:
         allowed = (
-            ["doctor", "--no-live"],
             ["market", "instruments", "--limit", "50"],
             ["market", "search", "NSE:infy", "--exchange", "NSE"],
             ["market", "resolve", "INFY"],
@@ -94,6 +93,7 @@ class KiteCLICommandPolicyTests(unittest.TestCase):
             ["options", "chain", "NIFTY", "--watch"],
             ["stream", "ticks", "NSE:INFY", "--timeout-seconds", "0"],
             ["doctor"],
+            ["doctor", "--no-live"],
             ["doctor", "--config", "secrets.toml"],
             ["market", "ltp", "NSE:INFY", "--json"],
         )
